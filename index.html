@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vandløbenes økologiske tilstand i Aarhus</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<style>
+ html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+ #kort { position: fixed; inset: 0; height: 100dvh; }
+ #titel { position: fixed; top: 0; left: 0; right: 0; z-index: 2; margin: 0; padding: 8px 12px;
+ font-size: 1.1rem; background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+ #besked { position: fixed; top: 48px; left: 12px; right: 12px; z-index: 2; display: none;
+ padding: 8px 12px; background: #fff3cd; border-radius: 6px; }
+ .maplibregl-popup-content { max-width: min(300px, 85vw); max-height: 50dvh; overflow: auto; }
+ #forklaring { position: fixed; z-index: 2; bottom: 40px; left: 12px; background: rgba(255,255,255,.96); border-radius: 9px; padding: 10px 13px; box-shadow: 0 2px 10px #0002; max-width: min(230px, 65vw); font-size: 13px; }
+ #forklaring summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+ #forklaring ul { list-style: none; margin: 0; padding: 0; }
+ #forklaring li { display: flex; align-items: center; min-height: 27px; gap: 9px; }
+ .prik { display: inline-block; width: 19px; height: 5px; border-radius: 4px; flex: none; }
+ .maplibregl-ctrl-attrib { font-size: 10px; }
+ .maplibregl-popup-content p { margin: 7px 0; }
+ .maplibregl-popup-content a { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1 id="titel">Vandløbenes økologiske tilstand i Aarhus</h1>
+<div id="besked" role="status"></div>
+<div id="kort"></div>
+<details id="forklaring" open>
+ <summary>Økologisk tilstand</summary>
+ <ul>
+  <li><span class="prik" style="background:#1769cc"></span>Høj</li>
+  <li><span class="prik" style="background:#219653"></span>God</li>
+  <li><span class="prik" style="background:#e6b800"></span>Moderat</li>
+  <li><span class="prik" style="background:#ec7d27"></span>Ringe</li>
+  <li><span class="prik" style="background:#d62828"></span>Dårlig</li>
+  <li><span class="prik" style="background:#858585"></span>Ukendt / ikke vurderet</li>
+ </ul>
+</details>
+<script>
+const kort = new maplibregl.Map({
+ container: 'kort',
+ style: 'https://tiles.openfreemap.org/styles/positron',
+ bounds: [[9.85, 55.98], [10.42, 56.34]], // erstat med områdets [[vest, syd], [øst, nord]]
+ attributionControl: false
+});
+kort.addControl(new maplibregl.AttributionControl({
+ compact: false, // kreditering skal altid være synlig
+ customAttribution: ['Miljøministeriet, MiljøGIS', 'Indeholder data fra Klimadatastyrelsen, DAGI, 25. oktober 2026']
+}));
+kort.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+
+function visBesked(tekst) {
+ const el = document.getElementById('besked');
+ el.textContent = tekst;
+ el.style.display = 'block';
+}
+
+// Kildernes navne til fejlbeskeder
+const kildenavne = {};
+function tilføjKilde(id, navn, kilde) {
+ kildenavne[id] = navn;
+ kort.addSource(id, kilde);
+}
+
+kort.on('error', hændelse => {
+ console.error(hændelse.error);
+ const navn = kildenavne[hændelse.sourceId];
+ visBesked(navn ? 'Kunne ikke hente data fra ' + navn + '. Prøv at genindlæse siden.'
+ : 'Der skete en fejl på kortet. Prøv at genindlæse siden.');
+});
+
+kort.on('load', () => {
+ const vandløbsadresse = 'https://wfs2-miljoegis.mim.dk/vp3_2endelig2025/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=vp3_2endelig2025:vp3_2e2025_vandloeb_samlet&outputFormat=application/json&srsName=EPSG:4326&bbox=9.85,55.98,10.42,56.34,CRS:84';
+ const kommuneadresse = 'https://steenhulthin.github.io/byg-din-egen-gis-applikation/data/kommuneinddeling.geojson';
+ tilføjKilde('vandløb', 'MiljøGIS vandløb', { type: 'geojson', data: vandløbsadresse });
+ tilføjKilde('kommuner', 'Kommunegrænser', { type: 'geojson', data: kommuneadresse });
+
+ const tilstand = ['downcase', ['to-string', ['coalesce', ['get', 'til_oko_sm'], '']]];
+ const farve = ['case',
+  ['any', ['==', tilstand, 'høj'], ['==', tilstand, 'høj økologisk tilstand']], '#1769cc',
+  ['any', ['==', tilstand, 'god'], ['==', tilstand, 'god økologisk tilstand']], '#219653',
+  ['any', ['==', tilstand, 'moderat'], ['==', tilstand, 'moderat økologisk tilstand']], '#e6b800',
+  ['any', ['==', tilstand, 'ringe'], ['==', tilstand, 'ringe økologisk tilstand']], '#ec7d27',
+  ['any', ['==', tilstand, 'dårlig'], ['==', tilstand, 'dårlig økologisk tilstand']], '#d62828',
+  '#858585'
+ ];
+ kort.addLayer({ id: 'vandløb-linjer', type: 'line', source: 'vandløb',
+  paint: { 'line-color': farve, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 13, 5], 'line-opacity': 0.95 }
+ });
+ kort.addLayer({ id: 'kommunegrænse', type: 'line', source: 'kommuner',
+  filter: ['==', ['get', 'navn'], 'Aarhus'],
+  paint: { 'line-color': '#343b47', 'line-width': 2.5, 'line-dasharray': [3, 2] }
+ });
+ kort.on('click', 'vandløb-linjer', hændelse => {
+  const egenskaber = hændelse.features[0].properties || {};
+  const indhold = document.createElement('div');
+  const overskrift = document.createElement('strong');
+  overskrift.textContent = egenskaber.ov_navn || 'Vandløb uden navn';
+  indhold.appendChild(overskrift);
+  for (const [etiket, felt] of [['Økologisk tilstand', 'til_oko_sm'], ['Miljømål', 'mal_oko_sm']]) {
+   const linje = document.createElement('p');
+   const fed = document.createElement('b');
+   fed.textContent = etiket + ': ';
+   linje.appendChild(fed);
+   linje.appendChild(document.createTextNode(egenskaber[felt] || 'Ikke oplyst'));
+   indhold.appendChild(linje);
+  }
+  if (egenskaber.link && /^https?:\/\//i.test(egenskaber.link)) {
+   const link = document.createElement('a');
+   link.href = egenskaber.link;
+   link.target = '_blank';
+   link.rel = 'noopener noreferrer';
+   link.textContent = 'Læs mere om vandløbet';
+   indhold.appendChild(link);
+  }
+  new maplibregl.Popup().setLngLat(hændelse.lngLat).setDOMContent(indhold).addTo(kort);
+ });
+ kort.on('mouseenter', 'vandløb-linjer', () => { kort.getCanvas().style.cursor = 'pointer'; });
+ kort.on('mouseleave', 'vandløb-linjer', () => { kort.getCanvas().style.cursor = ''; });
+});
+</script>
+</body>
+</html>
